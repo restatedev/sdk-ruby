@@ -16,7 +16,7 @@ module Restate
       @error = e
     rescue StandardError => e
       @error = e
-      raise
+      Kernel.raise
     ensure
       @resolved = true
     end
