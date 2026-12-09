@@ -374,12 +374,12 @@ module Restate
       # Creates an awakeable and returns [awakeable_id, DurableFuture].
       def awakeable(serde: JsonSerde)
         id, handle = @vm.sys_awakeable
-        [id, DurableFuture.new(self, handle, serde: serde)]
+        [id, DurableFuture.new(self, handle, serde: serde, decode: true)]
       end
 
       # Resolves an awakeable with a success value.
       def resolve_awakeable(awakeable_id, payload, serde: JsonSerde)
-        @vm.sys_complete_awakeable_success(awakeable_id, serde.serialize(payload))
+        @vm.sys_complete_awakeable_success(awakeable_id, encode_journal_value(serde.serialize(payload)))
       end
 
       # Rejects an awakeable with a terminal failure.
@@ -393,12 +393,12 @@ module Restate
       # Wait for a named signal addressed to this invocation. Returns a DurableFuture.
       def signal(name, serde: JsonSerde)
         handle = @vm.sys_signal(name)
-        DurableFuture.new(self, handle, serde: serde)
+        DurableFuture.new(self, handle, serde: serde, decode: true)
       end
 
       # Send a success value to a named signal on another invocation.
       def resolve_signal(invocation_id, name, payload, serde: JsonSerde)
-        @vm.sys_complete_signal_success(invocation_id, name, serde.serialize(payload))
+        @vm.sys_complete_signal_success(invocation_id, name, encode_journal_value(serde.serialize(payload)))
       end
 
       # Send a terminal failure to a named signal on another invocation.
@@ -413,7 +413,7 @@ module Restate
       def promise(name, serde: JsonSerde)
         handle = @vm.sys_get_promise(name)
         poll_and_take(handle) do |raw|
-          raw.nil? ? nil : serde.deserialize(raw)
+          raw.nil? ? nil : serde.deserialize(decode_journal_value(raw))
         end
       end
 
@@ -421,13 +421,13 @@ module Restate
       def peek_promise(name, serde: JsonSerde)
         handle = @vm.sys_peek_promise(name)
         poll_and_take(handle) do |raw|
-          raw.nil? ? nil : serde.deserialize(raw)
+          raw.nil? ? nil : serde.deserialize(decode_journal_value(raw))
         end
       end
 
       # Resolves a durable promise with a success value.
       def resolve_promise(name, payload, serde: JsonSerde)
-        handle = @vm.sys_complete_promise_success(name, serde.serialize(payload))
+        handle = @vm.sys_complete_promise_success(name, encode_journal_value(serde.serialize(payload)))
         poll_and_take(handle)
         nil
       end

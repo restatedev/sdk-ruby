@@ -66,7 +66,42 @@ class CodecCaller < Restate::Service
   end
 end
 
+class CodecCompleter < Restate::Workflow
+  main def run(input)
+    id, awakeable = Restate.awakeable
+    Restate.resolve_awakeable(id, "awk:#{input}")
+    Restate.resolve_promise('p', "promise:#{input}")
+    [awakeable.await, Restate.promise('p'), Restate.peek_promise('p')].join('|')
+  end
+end
+
+class CodecSignal < Restate::Service
+  handler def ping(input)
+    signal = Restate.signal('s')
+    Restate.resolve_signal(Restate.request.id, 's', "sig:#{input}")
+    signal.await
+  end
+end
+
 RSpec.describe 'journal value codec' do
+  def post_raw(path, bytes)
+    uri = URI("#{@harness.ingress_url}#{path}")
+    req = Net::HTTP::Post.new(uri)
+    req['Content-Type'] = 'application/json'
+    req.body = bytes
+    Net::HTTP.start(uri.hostname, uri.port, read_timeout: 30) { |http| http.request(req) }
+  end
+
+  def admin_query(sql)
+    uri = URI("#{@harness.admin_url}/query")
+    req = Net::HTTP::Post.new(uri)
+    req['Content-Type'] = 'application/json'
+    req['Accept'] = 'application/json'
+    req.body = JSON.generate({ query: sql })
+    res = Net::HTTP.start(uri.hostname, uri.port) { |http| http.request(req) }
+    JSON.parse(res.body)['rows']
+  end
+  
   describe Restate::Endpoint do
     it 'resolves to nil when no codec is set' do
       expect(described_class.new.resolve_journal_value_codec).to be_nil
@@ -136,32 +171,16 @@ RSpec.describe 'journal value codec' do
 
   describe 'end-to-end', :harness do
     before(:all) do
-      @harness = Restate::Testing::RestateTestHarness.new(CodecEcho, CodecCounter, CodecRunner, CodecCaller, always_replay: true) do |ep|
-      ep.journal_value_codec(MagicCodec.new)
+      @harness = Restate::Testing::RestateTestHarness.new(
+        CodecEcho, CodecCounter, CodecRunner, CodecCaller, CodecCompleter, CodecSignal,
+        always_replay: true
+      ) do |ep|
+        ep.journal_value_codec(MagicCodec.new)
       end
       @harness.start
     end
 
     after(:all) { @harness&.stop }
-
-    def post_raw(path, bytes)
-      uri = URI("#{@harness.ingress_url}#{path}")
-      req = Net::HTTP::Post.new(uri)
-      req['Content-Type'] = 'application/json'
-      req['idempotency-key'] = SecureRandom.uuid
-      req.body = bytes
-      Net::HTTP.start(uri.hostname, uri.port, read_timeout: 30) { |http| http.request(req) }
-    end
-
-    def admin_query(sql)
-      uri = URI("#{@harness.admin_url}/query")
-      req = Net::HTTP::Post.new(uri)
-      req['Content-Type'] = 'application/json'
-      req['Accept'] = 'application/json'
-      req.body = JSON.generate({ query: sql })
-      res = Net::HTTP.start(uri.hostname, uri.port) { |http| http.request(req) }
-      JSON.parse(res.body)['rows']
-    end
 
     it 'decodes the input and encodes the output' do
       response = post_raw('/CodecEcho/echo', MagicCodec::PREFIX + '"hi"')
@@ -196,6 +215,18 @@ RSpec.describe 'journal value codec' do
       expect(response.body.b).to eq(MagicCodec::PREFIX + '"echo:a|echo:b|7"')
     end
 
+    it 'encodes and decodes awakeable and promise values' do
+      response = post_raw("/CodecCompleter/#{SecureRandom.hex(8)}/run", MagicCodec::PREFIX + '"x"')
+      expect(response.code).to eq('200')
+      expect(response.body.b).to eq(MagicCodec::PREFIX + '"awk:x|promise:x|promise:x"')
+    end
+
+    it 'encodes and decodes signal values' do
+      response = post_raw('/CodecSignal/ping', MagicCodec::PREFIX + '"x"')
+      expect(response.code).to eq('200')
+      expect(response.body.b).to eq(MagicCodec::PREFIX + '"sig:x"')
+    end
+
     it 'rejects input that was not encoded with a 400' do
       response = post_raw('/CodecEcho/echo', '"hi"')
       expect(response.code).to eq('400')
@@ -204,7 +235,7 @@ RSpec.describe 'journal value codec' do
 
   describe 'end-to-end with a non-deterministic codec', :harness do
     before(:all) do
-      @harness = Restate::Testing::RestateTestHarness.new(CodecRunner, always_replay: true) do |ep|
+      @harness = Restate::Testing::RestateTestHarness.new(CodecRunner, CodecCompleter, CodecSignal, always_replay: true) do |ep|
         ep.journal_value_codec(RandomPrefixCodec.new)
       end
       @harness.start
@@ -213,14 +244,22 @@ RSpec.describe 'journal value codec' do
     after(:all) { @harness&.stop }
 
     it 'replays without a journal mismatch' do
-      uri = URI("#{@harness.ingress_url}/CodecRunner/#{SecureRandom.hex(8)}/step")
-      req = Net::HTTP::Post.new(uri)
-      req['Content-Type'] = 'application/json'
-      req.body = SecureRandom.random_bytes(4) + '21'
-      response = Net::HTTP.start(uri.hostname, uri.port, read_timeout: 30) { |http| http.request(req) }
+      response = post_raw("/CodecRunner/#{SecureRandom.hex(8)}/step", SecureRandom.random_bytes(4) + '21')
 
       expect(response.code).to eq('200')
       expect(response.body.b.byteslice(4..)).to eq('"21:42"')
+    end
+
+    it 'replays awakeable and promise completions without a journal mismatch' do
+      response = post_raw("/CodecCompleter/#{SecureRandom.hex(8)}/run", SecureRandom.random_bytes(4) + '"x"')
+      expect(response.code).to eq('200')
+      expect(response.body.b.byteslice(4..)).to eq('"awk:x|promise:x|promise:x"')
+    end
+
+    it 'replays signal completions without a journal mismatch' do
+      skip 'shared-core ignores PayloadChecksDisabled for SendSignal (command_header_eq, sys_complete_signal)'
+      response = post_raw('/CodecSignal/ping', SecureRandom.random_bytes(4) + '"x"')
+      expect(response.code).to eq('200')
     end
   end
 end
