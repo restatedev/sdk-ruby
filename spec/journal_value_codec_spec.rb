@@ -83,6 +83,20 @@ class CodecSignal < Restate::Service
   end
 end
 
+# Exposes its awakeable ID through a shared handler, so a client outside
+# Restate can resolve it.
+class CodecWaiter < Restate::Workflow
+  main def run(_input)
+    id, awakeable = Restate.awakeable
+    Restate.set('awakeable_id', id)
+    awakeable.await
+  end
+
+  handler def awakeable_id
+    Restate.get('awakeable_id')
+  end
+end
+
 RSpec.describe 'journal value codec' do
   def post_raw(path, bytes)
     uri = URI("#{@harness.ingress_url}#{path}")
@@ -172,7 +186,7 @@ RSpec.describe 'journal value codec' do
   describe 'end-to-end', :harness do
     before(:all) do
       @harness = Restate::Testing::RestateTestHarness.new(
-        CodecEcho, CodecCounter, CodecRunner, CodecCaller, CodecCompleter, CodecSignal,
+        CodecEcho, CodecCounter, CodecRunner, CodecCaller, CodecCompleter, CodecSignal, CodecWaiter,
         always_replay: true
       ) do |ep|
         ep.journal_value_codec(MagicCodec.new)
@@ -230,6 +244,30 @@ RSpec.describe 'journal value codec' do
     it 'rejects input that was not encoded with a 400' do
       response = post_raw('/CodecEcho/echo', '"hi"')
       expect(response.code).to eq('400')
+    end
+
+    it 'encodes arguments and decodes results through the client' do
+      client = Restate::Client.new(ingress_url: @harness.ingress_url, journal_value_codec: MagicCodec.new)
+      expect(client.service(CodecEcho).echo('hi')).to eq('echo:hi')
+      expect(client.object(CodecCounter, SecureRandom.hex(8)).add(3)).to eq(3)
+    end
+
+    it 'resolves awakeables through the client' do
+      client = Restate::Client.new(ingress_url: @harness.ingress_url, journal_value_codec: MagicCodec.new)
+      key = SecureRandom.hex(8)
+      waiter = Thread.new { client.workflow(CodecWaiter, key).run(nil) }
+
+      id = nil
+      50.times do
+        id = client.workflow(CodecWaiter, key).awakeable_id
+        break if id
+
+        sleep 0.1
+      end
+      expect(id).not_to be_nil
+
+      client.resolve_awakeable(id, 'done')
+      expect(waiter.value).to eq('done')
     end
   end
 

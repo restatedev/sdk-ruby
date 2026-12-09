@@ -145,13 +145,15 @@ module Restate
     attr_accessor admin_url: String
     attr_accessor ingress_headers: Hash[String, String]
     attr_accessor admin_headers: Hash[String, String]
+    attr_accessor journal_value_codec: _JournalValueCodec?
     def initialize: () -> void
   end
 
   # ── Client ──
 
   class Client
-    def initialize: (?ingress_url: String, ?admin_url: String, ?ingress_headers: Hash[String, String], ?admin_headers: Hash[String, String]) -> void
+    def initialize: (?ingress_url: String, ?admin_url: String, ?ingress_headers: Hash[String, String], ?admin_headers: Hash[String, String],
+                     ?journal_value_codec: _JournalValueCodec?) -> void
     def service: (untyped service) -> ClientServiceProxy
     def object: (untyped service, String key) -> ClientServiceProxy
     def workflow: (untyped service, String key) -> ClientServiceProxy
@@ -170,7 +172,8 @@ module Restate
   end
 
   class ClientServiceProxy
-    def initialize: (String base_url, String service_name, String? key, Hash[String, String] headers) -> void
+    def initialize: (String base_url, String service_name, String? key, Hash[String, String] headers,
+                     ?codec: _JournalValueCodec?) -> void
   end
 
   # ── Endpoint ──

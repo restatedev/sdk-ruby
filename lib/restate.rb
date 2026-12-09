@@ -84,7 +84,8 @@ module Restate # rubocop:disable Metrics/ModuleLength
     cfg = config
     Client.new(ingress_url: cfg.ingress_url, admin_url: cfg.admin_url,
                ingress_headers: resolve_headers(cfg.ingress_headers),
-               admin_headers: resolve_headers(cfg.admin_headers))
+               admin_headers: resolve_headers(cfg.admin_headers),
+               journal_value_codec: cfg.journal_value_codec)
   end
 
   # @!visibility private
