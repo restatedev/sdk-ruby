@@ -2,6 +2,9 @@
 
 require 'spec_helper'
 require 'restate/server'
+require 'restate/testing'
+require 'net/http'
+require 'securerandom'
 
 # Test codec: prefixes a marker byte, so encoded values are easy to spot and decoding something that was never encoded fails loudly.
 class MagicCodec
@@ -15,6 +18,12 @@ class MagicCodec
     raise ArgumentError, 'not encoded by MagicCodec' unless bytes.b.start_with?(PREFIX)
 
     bytes.b.byteslice(1..)
+  end
+end
+
+class CodecEcho < Restate::Service
+  handler def echo(input)
+    "echo:#{input}"
   end
 end
 
@@ -83,6 +92,37 @@ RSpec.describe 'journal value codec' do
       expect(ctx.decode_journal_value(nil)).to be_nil
       expect(ctx.encode_journal_value('')).to eq(MagicCodec::PREFIX)
       expect(ctx.decode_journal_value(MagicCodec::PREFIX)).to eq('')
+    end
+  end
+
+  describe 'end-to-end', :harness do
+    before(:all) do
+      @harness = Restate::Testing::RestateTestHarness.new(CodecEcho, always_replay: true) do |ep|
+        ep.journal_value_codec(MagicCodec.new)
+      end
+      @harness.start
+    end
+
+    after(:all) { @harness&.stop }
+
+    def post_raw(path, bytes)
+      uri = URI("#{@harness.ingress_url}#{path}")
+      req = Net::HTTP::Post.new(uri)
+      req['Content-Type'] = 'application/json'
+      req['idempotency-key'] = SecureRandom.uuid
+      req.body = bytes
+      Net::HTTP.start(uri.hostname, uri.port, read_timeout: 30) { |http| http.request(req) }
+    end
+
+    it 'decodes the input and encodes the output' do
+      response = post_raw('/CodecEcho/echo', MagicCodec::PREFIX + '"hi"')
+      expect(response.code).to eq('200')
+      expect(response.body.b).to eq(MagicCodec::PREFIX + '"echo:hi"')
+    end
+
+    it 'rejects input that was not encoded with a 400' do
+      response = post_raw('/CodecEcho/echo', '"hi"')
+      expect(response.code).to eq('400')
     end
   end
 end

@@ -64,10 +64,10 @@ module Restate
         Thread.current[:restate_context] = self
         Thread.current[:restate_service_kind] = @handler.service_tag.kind
         Thread.current[:restate_handler_kind] = @handler.kind
-        in_buffer = @invocation.input_buffer
+        in_buffer = decode_input(@invocation.input_buffer)
         out_buffer = Restate.invoke_handler(handler: @handler, ctx: self, in_buffer: in_buffer,
                                             middleware: @middleware)
-        @vm.sys_write_output_success(out_buffer)
+        @vm.sys_write_output_success(encode_journal_value(out_buffer))
         @vm.sys_end
       rescue TerminalError => e
         failure = Failure.new(code: e.status_code, message: e.message, metadata: e.metadata)
@@ -519,6 +519,15 @@ module Restate
       end
 
       private
+
+      # ── Journal value codec ──
+
+      # Decodes the input buffer, raising a TerminalError if decoding fails.
+      def decode_input(bytes)
+        decode_journal_value(bytes)
+      rescue StandardError => e
+        raise TerminalError.new("Unable to decode input: #{e.message}", status_code: 400)
+      end
 
       # ── Progress loop ──
 
