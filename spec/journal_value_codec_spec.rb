@@ -36,6 +36,25 @@ class CodecCounter < Restate::VirtualObject
   end
 end
 
+class CodecRunner < Restate::VirtualObject
+  handler def step(input)
+    Restate.set('last', input)
+    doubled = Restate.run('double') { input * 2 }.await
+    "#{Restate.get('last')}:#{doubled}"
+  end
+end
+
+# Different bytes on every encode, like AES-GCM with a random IV.
+class RandomPrefixCodec
+  def encode(bytes)
+    SecureRandom.random_bytes(4) + bytes.b
+  end
+
+  def decode(bytes)
+    bytes.b.byteslice(4..)
+  end
+end
+
 RSpec.describe 'journal value codec' do
   describe Restate::Endpoint do
     it 'resolves to nil when no codec is set' do
@@ -106,8 +125,8 @@ RSpec.describe 'journal value codec' do
 
   describe 'end-to-end', :harness do
     before(:all) do
-      @harness = Restate::Testing::RestateTestHarness.new(CodecEcho, CodecCounter, always_replay: true) do |ep|
-        ep.journal_value_codec(MagicCodec.new)
+      @harness = Restate::Testing::RestateTestHarness.new(CodecEcho, CodecCounter, CodecRunner, always_replay: true) do |ep|
+      ep.journal_value_codec(MagicCodec.new)
       end
       @harness.start
     end
@@ -153,9 +172,37 @@ RSpec.describe 'journal value codec' do
       expect(rows.first['value_hex']).to eq('ca3130')
     end
 
+    it 'encodes run results and decodes them on read' do
+      response = post_raw("/CodecRunner/#{SecureRandom.hex(8)}/step", MagicCodec::PREFIX + '21')
+      expect(response.code).to eq('200')
+      expect(response.body.b).to eq(MagicCodec::PREFIX + '"21:42"')
+    end
+
     it 'rejects input that was not encoded with a 400' do
       response = post_raw('/CodecEcho/echo', '"hi"')
       expect(response.code).to eq('400')
+    end
+  end
+
+  describe 'end-to-end with a non-deterministic codec', :harness do
+    before(:all) do
+      @harness = Restate::Testing::RestateTestHarness.new(CodecRunner, always_replay: true) do |ep|
+        ep.journal_value_codec(RandomPrefixCodec.new)
+      end
+      @harness.start
+    end
+
+    after(:all) { @harness&.stop }
+
+    it 'replays without a journal mismatch' do
+      uri = URI("#{@harness.ingress_url}/CodecRunner/#{SecureRandom.hex(8)}/step")
+      req = Net::HTTP::Post.new(uri)
+      req['Content-Type'] = 'application/json'
+      req.body = SecureRandom.random_bytes(4) + '21'
+      response = Net::HTTP.start(uri.hostname, uri.port, read_timeout: 30) { |http| http.request(req) }
+
+      expect(response.code).to eq('200')
+      expect(response.body.b.byteslice(4..)).to eq('"21:42"')
     end
   end
 end

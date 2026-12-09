@@ -249,7 +249,7 @@ module Restate
             end
         end
 
-        DurableFuture.new(self, handle, serde: serde)
+        DurableFuture.new(self, handle, serde: serde, decode: true)
       end
 
       # Convenience shortcut for +run(...).await+ — executes the durable side effect
@@ -695,7 +695,7 @@ module Restate
         start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         begin
           result = action.call
-          buffer = serde.serialize(result)
+          buffer = encode_journal_value(serde.serialize(result))
           @vm.propose_run_completion_success(handle, buffer)
         rescue TerminalError => e
           failure = Failure.new(code: e.status_code, message: e.message, metadata: e.metadata)
