@@ -526,7 +526,7 @@ module Restate
       def decode_input(bytes)
         decode_journal_value(bytes)
       rescue StandardError => e
-        raise TerminalError.new("Unable to decode input: #{e.message}", status_code: 400)
+        raise TerminalError.new("Failed to decode input using journal value codec: #{e.message}", status_code: 400)
       end
 
       # ── Progress loop ──
