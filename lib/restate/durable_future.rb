@@ -7,10 +7,11 @@ module Restate
   class DurableFuture
     attr_reader :handle
 
-    def initialize(ctx, handle, serde: nil)
+    def initialize(ctx, handle, serde: nil, decode: false)
       @ctx = ctx
       @handle = handle
       @serde = serde
+      @decode = decode
       @resolved = false
       @value = nil
     end
@@ -52,6 +53,7 @@ module Restate
 
     def resolve!
       raw = @ctx.resolve_handle(@handle)
+      raw = @ctx.decode_journal_value(raw) if @decode
       @value = @serde ? @serde.deserialize(raw) : raw
     rescue TerminalError => e
       @error = e

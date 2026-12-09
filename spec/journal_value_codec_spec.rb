@@ -5,6 +5,7 @@ require 'restate/server'
 require 'restate/testing'
 require 'net/http'
 require 'securerandom'
+require 'json'
 
 # Test codec: prefixes a marker byte, so encoded values are easy to spot and decoding something that was never encoded fails loudly.
 class MagicCodec
@@ -24,6 +25,14 @@ end
 class CodecEcho < Restate::Service
   handler def echo(input)
     "echo:#{input}"
+  end
+end
+
+class CodecCounter < Restate::VirtualObject
+  handler def add(addend)
+    count = (Restate.get('count') || 0) + addend
+    Restate.set('count', count)
+    count
   end
 end
 
@@ -97,7 +106,7 @@ RSpec.describe 'journal value codec' do
 
   describe 'end-to-end', :harness do
     before(:all) do
-      @harness = Restate::Testing::RestateTestHarness.new(CodecEcho, always_replay: true) do |ep|
+      @harness = Restate::Testing::RestateTestHarness.new(CodecEcho, CodecCounter, always_replay: true) do |ep|
         ep.journal_value_codec(MagicCodec.new)
       end
       @harness.start
@@ -114,10 +123,34 @@ RSpec.describe 'journal value codec' do
       Net::HTTP.start(uri.hostname, uri.port, read_timeout: 30) { |http| http.request(req) }
     end
 
+    def admin_query(sql)
+      uri = URI("#{@harness.admin_url}/query")
+      req = Net::HTTP::Post.new(uri)
+      req['Content-Type'] = 'application/json'
+      req['Accept'] = 'application/json'
+      req.body = JSON.generate({ query: sql })
+      res = Net::HTTP.start(uri.hostname, uri.port) { |http| http.request(req) }
+      JSON.parse(res.body)['rows']
+    end
+
     it 'decodes the input and encodes the output' do
       response = post_raw('/CodecEcho/echo', MagicCodec::PREFIX + '"hi"')
       expect(response.code).to eq('200')
       expect(response.body.b).to eq(MagicCodec::PREFIX + '"echo:hi"')
+    end
+
+    it 'encodes state on write and decodes it on read' do
+      key = SecureRandom.hex(8)
+      first = post_raw("/CodecCounter/#{key}/add", MagicCodec::PREFIX + '5')
+      second = post_raw("/CodecCounter/#{key}/add", MagicCodec::PREFIX + '5')
+
+      expect(first.body.b).to eq(MagicCodec::PREFIX + '5')
+      expect(second.body.b).to eq(MagicCodec::PREFIX + '10')
+
+      rows = admin_query("SELECT encode(value, 'hex') AS value_hex FROM state " \
+                          "WHERE service_name = 'CodecCounter' AND service_key = '#{key}' AND key = 'count'")
+      expect(rows.length).to eq(1)
+      expect(rows.first['value_hex']).to eq('ca3130')
     end
 
     it 'rejects input that was not encoded with a 400' do

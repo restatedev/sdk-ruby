@@ -98,7 +98,7 @@ module Restate
 
   class DurableFuture
     attr_reader handle: Integer
-    def initialize: (untyped ctx, Integer handle, ?serde: untyped) -> void
+    def initialize: (untyped ctx, Integer handle, ?serde: untyped, ?decode: bool) -> void
     def await: () -> untyped
     def completed?: () -> bool
     def or_timeout: (Numeric duration) -> untyped

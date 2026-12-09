@@ -122,12 +122,12 @@ module Restate
       # Returns a DurableFuture for a state entry. Resolves to nil if unset.
       def get_async(name, serde: JsonSerde)
         handle = @vm.sys_get_state(name)
-        DurableFuture.new(self, handle, serde: serde)
+        DurableFuture.new(self, handle, serde: serde, decode: true)
       end
 
       # Durably sets a state entry. The value is serialized via +serde+.
       def set(name, value, serde: JsonSerde)
-        @vm.sys_set_state(name, serde.serialize(value))
+        @vm.sys_set_state(name, encode_journal_value(serde.serialize(value)))
       end
 
       # Durably removes a single state entry by name.
