@@ -86,7 +86,7 @@ module Restate
     private
 
     def resolve_call!
-      raw = @ctx.resolve_handle(@handle)
+      raw = @ctx.decode_journal_value(@ctx.resolve_handle(@handle))
       @value = if raw.nil? || @output_serde.nil?
                  raw
                else

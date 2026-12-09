@@ -7,7 +7,8 @@ require 'net/http'
 require 'securerandom'
 require 'json'
 
-# Test codec: prefixes a marker byte, so encoded values are easy to spot and decoding something that was never encoded fails loudly.
+# Test codec: prefixes a marker byte, so encoded values are easy to spot 
+# and decoding something that was never encoded fails loudly.
 class MagicCodec
   PREFIX = "\xCA".b
 
@@ -52,6 +53,16 @@ class RandomPrefixCodec
 
   def decode(bytes)
     bytes.b.byteslice(4..)
+  end
+end
+
+class CodecCaller < Restate::Service
+  handler def fan_out(key)
+    typed = Restate.service_call(CodecEcho, :echo, 'a').await
+    raw = Restate.generic_call('CodecEcho', 'echo', JSON.generate('b')).await
+    Restate.object_send(CodecCounter, :add, key, 7)
+    total = Restate.object_call(CodecCounter, :add, key, 0).await
+    "#{typed}|#{JSON.parse(raw)}|#{total}"
   end
 end
 
@@ -125,7 +136,7 @@ RSpec.describe 'journal value codec' do
 
   describe 'end-to-end', :harness do
     before(:all) do
-      @harness = Restate::Testing::RestateTestHarness.new(CodecEcho, CodecCounter, CodecRunner, always_replay: true) do |ep|
+      @harness = Restate::Testing::RestateTestHarness.new(CodecEcho, CodecCounter, CodecRunner, CodecCaller, always_replay: true) do |ep|
       ep.journal_value_codec(MagicCodec.new)
       end
       @harness.start
@@ -176,6 +187,13 @@ RSpec.describe 'journal value codec' do
       response = post_raw("/CodecRunner/#{SecureRandom.hex(8)}/step", MagicCodec::PREFIX + '21')
       expect(response.code).to eq('200')
       expect(response.body.b).to eq(MagicCodec::PREFIX + '"21:42"')
+    end
+
+    it 'encodes call parameters and decodes call results' do
+      key = SecureRandom.hex(8)
+      response = post_raw('/CodecCaller/fan_out', MagicCodec::PREFIX + JSON.generate(key))
+      expect(response.code).to eq('200')
+      expect(response.body.b).to eq(MagicCodec::PREFIX + '"echo:a|echo:b|7"')
     end
 
     it 'rejects input that was not encoded with a 400' do

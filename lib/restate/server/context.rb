@@ -271,7 +271,7 @@ module Restate
         svc_name, handler_name, handler_meta = resolve_call_target(service, handler)
         in_serde = resolve_serde(input_serde, handler_meta, :input_serde)
         out_serde = resolve_serde(output_serde, handler_meta, :output_serde)
-        parameter = in_serde.serialize(arg)
+        parameter = encode_journal_value(in_serde.serialize(arg))
         with_outbound_middleware(svc_name, handler_name, headers, handler_meta: handler_meta) do |hdrs|
           call_handle = @vm.sys_call(
             service: svc_name, handler: handler_name, parameter: parameter,
@@ -290,7 +290,7 @@ module Restate
                        input_serde: NOT_SET, scope: nil, limit_key: nil)
         svc_name, handler_name, handler_meta = resolve_call_target(service, handler)
         in_serde = resolve_serde(input_serde, handler_meta, :input_serde)
-        parameter = in_serde.serialize(arg)
+        parameter = encode_journal_value(in_serde.serialize(arg))
         delay_ms = delay ? (delay * 1000).to_i : nil
         with_outbound_middleware(svc_name, handler_name, headers, handler_meta: handler_meta) do |hdrs|
           invocation_id_handle = @vm.sys_send(
@@ -311,7 +311,7 @@ module Restate
         svc_name, handler_name, handler_meta = resolve_call_target(service, handler)
         in_serde = resolve_serde(input_serde, handler_meta, :input_serde)
         out_serde = resolve_serde(output_serde, handler_meta, :output_serde)
-        parameter = in_serde.serialize(arg)
+        parameter = encode_journal_value(in_serde.serialize(arg))
         with_outbound_middleware(svc_name, handler_name, headers, handler_meta: handler_meta) do |hdrs|
           call_handle = @vm.sys_call(
             service: svc_name, handler: handler_name, parameter: parameter,
@@ -330,7 +330,7 @@ module Restate
                       input_serde: NOT_SET, scope: nil, limit_key: nil)
         svc_name, handler_name, handler_meta = resolve_call_target(service, handler)
         in_serde = resolve_serde(input_serde, handler_meta, :input_serde)
-        parameter = in_serde.serialize(arg)
+        parameter = encode_journal_value(in_serde.serialize(arg))
         delay_ms = delay ? (delay * 1000).to_i : nil
         with_outbound_middleware(svc_name, handler_name, headers, handler_meta: handler_meta) do |hdrs|
           invocation_id_handle = @vm.sys_send(
@@ -457,7 +457,7 @@ module Restate
                        scope: nil, limit_key: nil)
         with_outbound_middleware(service, handler, headers) do |hdrs|
           call_handle = @vm.sys_call(
-            service: service, handler: handler, parameter: arg,
+            service: service, handler: handler, parameter: encode_journal_value(arg),
             key: key, idempotency_key: idempotency_key, headers: hdrs, scope: scope, limit_key: limit_key
           )
           DurableCallFuture.new(self, call_handle.result_handle, call_handle.invocation_id_handle,
@@ -474,7 +474,7 @@ module Restate
         delay_ms = delay ? (delay * 1000).to_i : nil
         with_outbound_middleware(service, handler, headers) do |hdrs|
           invocation_id_handle = @vm.sys_send(
-            service: service, handler: handler, parameter: arg,
+            service: service, handler: handler, parameter: encode_journal_value(arg),
             key: key, delay: delay_ms, idempotency_key: idempotency_key, headers: hdrs,
             scope: scope, limit_key: limit_key
           )
