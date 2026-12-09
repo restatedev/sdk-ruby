@@ -25,7 +25,7 @@ module Restate
       attr_reader :vm, :invocation
 
       def initialize(vm:, handler:, invocation:, send_output:, input_queue:, middleware: [],
-                     outbound_middleware: [])
+                     outbound_middleware: [], journal_value_codec: nil)
         @vm = vm
         @handler = handler
         @invocation = invocation
@@ -35,6 +35,26 @@ module Restate
         @attempt_finished_event = AttemptFinishedEvent.new
         @middleware = middleware
         @outbound_middleware = outbound_middleware
+        @journal_value_codec = journal_value_codec
+      end
+
+      # Encodes a serialized value before it is written to the journal.
+      # Pass-through when no codec is set.
+      # @api private
+      def encode_journal_value(bytes)
+        return bytes unless @journal_value_codec
+
+        @journal_value_codec.encode(bytes)
+      end
+
+      # Decodes a value read from the journal, before deserialization.
+      # nil means "no value" (e.g. unset state) and is never decoded;
+      # empty bytes are a real value and are decoded.
+      # @api private
+      def decode_journal_value(bytes)
+        return bytes if bytes.nil? || @journal_value_codec.nil?
+
+        @journal_value_codec.decode(bytes)
       end
 
       # ── Main entry point ──

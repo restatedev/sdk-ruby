@@ -4,7 +4,7 @@
 module Restate
   # ── Endpoint ──
 
-  def self.endpoint: (*untyped services, ?protocol: String?, ?identity_keys: Array[String]?) -> Endpoint
+  def self.endpoint: (*untyped services, ?protocol: String?, ?identity_keys: Array[String]?, ?journal_value_codec: untyped) -> Endpoint
   def self.configure: () { (Config) -> void } -> void
   def self.config: () -> Config
   def self.client: () -> Client
@@ -175,12 +175,20 @@ module Restate
 
   # ── Endpoint ──
 
+  interface _JournalValueCodec
+    def encode: (String bytes) -> String
+    def decode: (String bytes) -> String
+  end
+
   class Endpoint
     attr_reader services: Hash[String, untyped]
     attr_reader identity_keys: Array[String]
     attr_accessor protocol: String?
     attr_reader middleware: Array[untyped]
     attr_reader outbound_middleware: Array[untyped]
+    @journal_value_codec_source: untyped
+    @journal_value_codec: _JournalValueCodec?
+    @journal_value_codec_mutex: Thread::Mutex
     def initialize: () -> void
     def bind: (*untyped svcs) -> self
     def streaming_protocol: () -> self
@@ -188,10 +196,13 @@ module Restate
     def identity_key: (String key) -> self
     def use: (untyped klass, *untyped args, **untyped kwargs) -> self
     def use_outbound: (untyped klass, *untyped args, **untyped kwargs) -> self
+    def journal_value_codec: (untyped source) -> self
+    def resolve_journal_value_codec: () -> _JournalValueCodec?
     def app: () -> untyped
 
     private
 
+    def codec?: (untyped obj) -> bool
     def instantiate_middleware: (untyped klass, Array[untyped] args, Hash[Symbol, untyped] kwargs) -> untyped
   end
 

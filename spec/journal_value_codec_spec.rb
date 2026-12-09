@@ -1,0 +1,88 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+require 'restate/server'
+
+# Test codec: prefixes a marker byte, so encoded values are easy to spot and decoding something that was never encoded fails loudly.
+class MagicCodec
+  PREFIX = "\xCA".b
+
+  def encode(bytes)
+    PREFIX + bytes.b
+  end
+
+  def decode(bytes)
+    raise ArgumentError, 'not encoded by MagicCodec' unless bytes.b.start_with?(PREFIX)
+
+    bytes.b.byteslice(1..)
+  end
+end
+
+RSpec.describe 'journal value codec' do
+  describe Restate::Endpoint do
+    it 'resolves to nil when no codec is set' do
+      expect(described_class.new.resolve_journal_value_codec).to be_nil
+    end
+
+    it 'accepts a codec instance, via the builder and via Restate.endpoint' do
+      codec = MagicCodec.new
+      ep = described_class.new
+      expect(ep.journal_value_codec(codec)).to be(ep)
+      expect(ep.resolve_journal_value_codec).to be(codec)
+
+      expect(Restate.endpoint(journal_value_codec: codec).resolve_journal_value_codec).to be(codec)
+    end
+
+    it 'calls a provider once and caches the codec' do
+      calls = 0
+      ep = described_class.new.journal_value_codec(-> { calls += 1; MagicCodec.new })
+
+      first = ep.resolve_journal_value_codec
+      expect(ep.resolve_journal_value_codec).to be(first)
+      expect(calls).to eq(1)
+    end
+
+    it 'uses a new codec set after the first one was resolved' do
+      ep = described_class.new.journal_value_codec(MagicCodec.new)
+      ep.resolve_journal_value_codec
+
+      replacement = MagicCodec.new
+      ep.journal_value_codec(replacement)
+      expect(ep.resolve_journal_value_codec).to be(replacement)
+    end
+
+    it 'rejects a source that is neither a codec nor a callable' do
+      expect { described_class.new.journal_value_codec(Object.new) }.to raise_error(ArgumentError)
+    end
+
+    it 'rejects a provider that does not return a codec' do
+      ep = described_class.new.journal_value_codec(-> { Object.new })
+      expect { ep.resolve_journal_value_codec }.to raise_error(ArgumentError)
+    end
+  end
+
+  describe Restate::Server::Context do
+    def build_context(codec)
+      described_class.new(vm: nil, handler: nil, invocation: nil, send_output: nil, input_queue: nil,
+                          journal_value_codec: codec)
+    end
+
+    it 'passes values through unchanged when no codec is set' do
+      ctx = build_context(nil)
+      expect(ctx.encode_journal_value('{"a":1}')).to eq('{"a":1}')
+      expect(ctx.decode_journal_value('{"a":1}')).to eq('{"a":1}')
+    end
+
+    it 'round-trips values, skips nil, and encodes empty bytes' do
+      ctx = build_context(MagicCodec.new)
+
+      encoded = ctx.encode_journal_value('{"a":1}')
+      expect(encoded).to eq(MagicCodec::PREFIX + '{"a":1}')
+      expect(ctx.decode_journal_value(encoded)).to eq('{"a":1}')
+
+      expect(ctx.decode_journal_value(nil)).to be_nil
+      expect(ctx.encode_journal_value('')).to eq(MagicCodec::PREFIX)
+      expect(ctx.decode_journal_value(MagicCodec::PREFIX)).to eq('')
+    end
+  end
+end

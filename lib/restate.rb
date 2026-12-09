@@ -37,13 +37,20 @@ module Restate # rubocop:disable Metrics/ModuleLength
   # Returns an Endpoint that can be further configured before calling +.app+.
   #
   # @param services [Array<Class>] service classes or instances to bind
+  # @param protocol [String, nil] +'bidi'+ or +'request_response'+ to force a protocol;
+  #   nil detects it from the HTTP version of each request
+  # @param identity_keys [Array<String>, nil] Restate public keys (+publickeyv1_...+)
+  #   used to verify that requests come from your Restate server
+  # @param journal_value_codec [#encode, #decode, #call, nil] see {Endpoint#journal_value_codec}
+  #
   # @return [Endpoint]
-  def endpoint(*services, protocol: nil, identity_keys: nil)
+  def endpoint(*services, protocol: nil, identity_keys: nil, journal_value_codec: nil)
     ep = Endpoint.new
     ep.streaming_protocol if protocol == 'bidi'
     ep.request_response_protocol if protocol == 'request_response'
     services.each { |s| ep.bind(s) }
     identity_keys&.each { |k| ep.identity_key(k) }
+    ep.journal_value_codec(journal_value_codec) if journal_value_codec
     ep
   end
 
