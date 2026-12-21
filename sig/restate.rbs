@@ -173,7 +173,7 @@ module Restate
 
   class ClientServiceProxy
     def initialize: (String base_url, String service_name, String? key, Hash[String, String] headers,
-                     ?codec: _JournalValueCodec?) -> void
+                     ?journal_value_codec: _JournalValueCodec?) -> void
   end
 
   # ── Endpoint ──

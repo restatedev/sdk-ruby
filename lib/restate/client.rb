@@ -45,19 +45,19 @@ module Restate
     # Returns a proxy for calling a stateless service.
     def service(service)
       ClientServiceProxy.new(@ingress_url, resolve_name(service), nil, @ingress_headers,
-                             codec: @journal_value_codec)
+                             journal_value_codec: @journal_value_codec)
     end
 
     # Returns a proxy for calling a keyed virtual object.
     def object(service, key)
       ClientServiceProxy.new(@ingress_url, resolve_name(service), key, @ingress_headers,
-                             codec: @journal_value_codec)
+                             journal_value_codec: @journal_value_codec)
     end
 
     # Returns a proxy for calling a workflow.
     def workflow(service, key)
       ClientServiceProxy.new(@ingress_url, resolve_name(service), key, @ingress_headers,
-                             codec: @journal_value_codec)
+                             journal_value_codec: @journal_value_codec)
     end
 
     # ── Awakeable operations ──
@@ -163,12 +163,12 @@ module Restate
   #
   # @!visibility private
   class ClientServiceProxy
-    def initialize(base_url, service_name, key, headers, codec: nil)
+    def initialize(base_url, service_name, key, headers, journal_value_codec: nil)
       @base_url = base_url
       @service_name = service_name
       @key = key
       @headers = headers
-      @codec = codec
+      @journal_value_codec = journal_value_codec
     end
 
     # The codec calls are inlined rather than extracted into helpers: every
@@ -180,13 +180,13 @@ module Restate
       request['Content-Type'] = 'application/json'
       @headers.each { |k, v| request[k] = v }
       payload = JSON.generate(arg)
-      request.body = @codec ? @codec.encode(payload) : payload
+      request.body = @journal_value_codec ? @journal_value_codec.encode(payload) : payload
       response = Net::HTTP.start(uri.hostname, uri.port, # steep:ignore ArgumentTypeMismatch
                                  use_ssl: uri.scheme == 'https',
                                  read_timeout: 30) { |http| http.request(request) }
       Kernel.raise "Restate ingress error: #{response.code} #{response.body}" unless response.is_a?(Net::HTTPSuccess)
       body = response.body
-      body = @codec.decode(body) if @codec && body
+      body = @journal_value_codec.decode(body) if @journal_value_codec && body
       body && !body.empty? ? JSON.parse(body) : nil
     end
 

@@ -40,7 +40,7 @@ module Restate
 
       # Encodes a serialized value before it is written to the journal.
       # Pass-through when no codec is set.
-      # @api private
+      # @!visibility private
       def encode_journal_value(bytes)
         return bytes unless @journal_value_codec
 
@@ -50,7 +50,7 @@ module Restate
       # Decodes a value read from the journal, before deserialization.
       # nil means "no value" (e.g. unset state) and is never decoded;
       # empty bytes are a real value and are decoded.
-      # @api private
+      # @!visibility private
       def decode_journal_value(bytes)
         return bytes if bytes.nil? || @journal_value_codec.nil?
 

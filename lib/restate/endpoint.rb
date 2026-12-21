@@ -75,11 +75,10 @@ module Restate
       self
     end
 
-    # @api private
     # Returns the codec, resolving a provider on first use; nil if no codec source is set.
+    # @!visibility private
     def resolve_journal_value_codec
       return nil unless @journal_value_codec_source
-      return @journal_value_codec if @journal_value_codec
 
       @journal_value_codec_mutex.synchronize do
         @journal_value_codec ||= begin
