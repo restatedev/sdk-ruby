@@ -5,7 +5,7 @@
 # Both need kms:GenerateDataKey and kms:Decrypt on the key.
 #
 #   cd examples
-#   export KMS_KEY_ID=alias/my-key
+#   export AWS_REGION=my-region KMS_KEY_ID=alias/my-key
 #   bundle exec falcon serve --bind http://localhost:9080 -n 1 -c kms_codec/config.ru
 #   restate deployments register http://localhost:9080
 #   bundle exec ruby kms_codec/main.rb save alice 'my secret'
@@ -34,17 +34,15 @@ KMS_CODEC = KmsCodec.new(Aws::KMS::Client.new, key_id)
 
 ENCRYPTED_ENDPOINT = Restate.endpoint(SecretNotes, journal_value_codec: KMS_CODEC)
 
-USAGE = 'usage: main.rb save KEY NOTE | read KEY'
-
 if $PROGRAM_NAME == __FILE__
   # Request bodies and responses are encrypted too, so the client needs the same codec.
-  client = Restate::Client.new(ingress_url: 'http://localhost:8080', journal_value_codec: KMS_CODEC)
+  client = Restate::Client.new(journal_value_codec: KMS_CODEC)
   case ARGV
   in ['save', key, note]
     puts client.object(SecretNotes, key).save(note)
   in ['read', key]
     p client.object(SecretNotes, key).read
   else
-    abort USAGE
+    abort 'usage: main.rb save KEY NOTE | read KEY'
   end
 end
