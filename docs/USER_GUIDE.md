@@ -793,9 +793,31 @@ endpoint.request_response_protocol    # Force request/response
 # Add identity verification keys
 endpoint.identity_key('publickeyv1_...')
 
+# Encode and decode every journal value, e.g. to encrypt it
+endpoint.journal_value_codec(MyCodec.new)
+
 # Get the Rack app
 run endpoint.app  # In config.ru
 ```
+
+### Journal Value Codec
+
+A journal value codec transforms every value the SDK writes to or reads from the journal: handler
+input and output, state, run results, call parameters and results, and awakeable, signal and promise
+values. Keys, names, headers and error messages are not encoded. A codec is any object with
+`encode(String) -> String` and `decode(String) -> String`:
+
+```ruby
+endpoint = Restate.endpoint(Greeter, journal_value_codec: MyCodec.new)
+
+# Or a provider, called once on the first invocation
+endpoint.journal_value_codec(-> { MyCodec.new })
+```
+
+With a codec set, payload checks on replay are disabled, since encoded bytes may differ between
+attempts. Input that fails to decode is rejected with a 400. Clients that call these services, or
+resolve their awakeables, need the same codec (see [HTTP Client](#http-client)). `examples/kms_codec` encrypts
+journal values with AWS KMS.
 
 ---
 
@@ -1139,6 +1161,14 @@ client = Restate::Client.new(
   ingress_headers: { "Authorization" => "Bearer token123" }
 )
 ```
+
+**With a journal value codec**, for services that use one:
+
+```ruby
+client = Restate::Client.new(journal_value_codec: MyCodec.new)
+```
+
+Request bodies, responses and awakeable resolutions go through the codec.
 
 **Note:** The client is for external invocation only. Inside a handler, use the fluent call API
 or `Restate.service_call` — these are durable and survive crashes.

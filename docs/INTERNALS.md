@@ -118,7 +118,8 @@ which may include hyphens.
 ### VMWrapper (`lib/restate/vm.rb`)
 
 Thin Ruby wrapper that:
-1. Creates a `Internal::VM` with request headers.
+1. Creates a `Internal::VM` with request headers, and payload checks disabled when a journal value
+   codec is set.
 2. Delegates all `sys_*` calls.
 3. Maps native result types to Ruby-side types (e.g., `Internal::Suspended` → `Restate::Suspended`,
    `Internal::Failure` → `Restate::Failure`).
