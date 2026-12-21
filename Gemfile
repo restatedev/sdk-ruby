@@ -24,4 +24,7 @@ group :development, :test do
 
   # For introspection (Arel query support) tests
   gem 'activerecord', require: false
+
+  # For examples/kms_codec
+  gem 'aws-sdk-kms', require: false
 end
