@@ -166,7 +166,7 @@ module Restate
     def initialize(base_url, service_name, key, headers, journal_value_codec: nil)
       @base_url = base_url
       @service_name = service_name
-      @key = key
+      @key = key ? URI.encode_www_form_component(key.to_s).gsub('+', '%20') : nil
       @headers = headers
       @journal_value_codec = journal_value_codec
     end
