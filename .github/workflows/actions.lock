@@ -131,17 +131,17 @@ dependencies:
         repo_id: 288487894
     'dtolnay/rust-toolchain@master':
         ref: 'master'
-        commit: 'sha1-683b588c487a69d01f6c6ddf40f036ff682cc2c8'
+        commit: 'sha1-d915a31d3cb64096b97269d1c7dd6373c82e7d31'
         owner_id: 1940490
         repo_id: 260749683
     'dtolnay/rust-toolchain@stable':
         ref: 'stable'
-        commit: 'sha1-39008827e6b4319a349e9a42dfc90579dd25f1ca'
+        commit: 'sha1-e3de266d830a87de7ef0d2a8fd0427848d6e58f1'
         owner_id: 1940490
         repo_id: 260749683
     'enricomi/publish-unit-test-result-action@v2':
         ref: 'v2'
-        commit: 'sha1-7622c5bf3d112a72ab4fa3951c2aa5723d8ab92d'
+        commit: 'sha1-da5b7be67623cd59bbbd1a0ce4f022050a55605f'
         owner_id: 44700269
         repo_id: 290227969
     'oxidize-rb/actions@v1':
@@ -167,7 +167,7 @@ dependencies:
         repo_id: 1032749534
     'restatedev/e2e@v2.3':
         ref: 'v2.3'
-        commit: 'sha1-167318ba8820f18ee74c9358d2d3f0640dbb5149'
+        commit: 'sha1-c1d2b7dd180373733f5673ebc6f27b984483672e'
         owner_id: 97341811
         repo_id: 489007488
         uses:
