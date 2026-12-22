@@ -146,7 +146,8 @@ module Restate
       end
 
       def process_invocation(env, handler, request_headers)
-        vm = VMWrapper.new(request_headers)
+        codec = @endpoint.resolve_journal_value_codec
+        vm = VMWrapper.new(request_headers, disable_payload_checks: !codec.nil?)
         status, response_headers = vm.get_response_head
 
         # Streaming response body — output chunks are sent to Restate as they're
@@ -196,7 +197,8 @@ module Restate
           send_output: send_output,
           input_queue: input_queue,
           middleware: @endpoint.middleware,
-          outbound_middleware: @endpoint.outbound_middleware
+          outbound_middleware: @endpoint.outbound_middleware,
+          journal_value_codec: codec
         )
 
         # Spawn the handler as an async task so the response body can stream

@@ -14,6 +14,9 @@ module Restate
       @identity_keys = []
       @middleware = []
       @outbound_middleware = []
+      @journal_value_codec_source = nil
+      @journal_value_codec = nil
+      @journal_value_codec_mutex = Mutex.new
     end
 
     # Bind one or more services to this endpoint.
@@ -47,6 +50,45 @@ module Restate
     def identity_key(key)
       @identity_keys << key
       self
+    end
+
+    # Set a codec applied to every value the SDK writes/reads to/from the journal,
+    # e.g. to encrypt/decrypt them.
+    #
+    # Setting a codec disables payload checks on replay, since encoded bytes may
+    # differ between attempts. Names, keys, and targets are still checked.
+    #
+    # @param source [#encode, #decode, #call] a codec whose +encode(String)+ and +decode(String)+
+    #   return a String, or a callable returning one (called once, on the first invocation).
+    #
+    # @return [self]
+    # @raise [ArgumentError] if the argument is neither a codec nor a callable
+    def journal_value_codec(source)
+      unless source.respond_to?(:call) || codec?(source)
+        raise ArgumentError, 'Invalid journal value codec source, source must respond to encode/decode, or to call'
+      end
+
+      @journal_value_codec_mutex.synchronize do
+        @journal_value_codec_source = source
+        @journal_value_codec = nil
+      end
+      self
+    end
+
+    # Returns the codec, resolving a provider on first use; nil if no codec source is set.
+    # @!visibility private
+    def resolve_journal_value_codec
+      return nil unless @journal_value_codec_source
+
+      @journal_value_codec_mutex.synchronize do
+        @journal_value_codec ||= begin
+          source = @journal_value_codec_source
+          codec = codec?(source) ? source : source.call
+          raise ArgumentError, 'Invalid journal value codec, must respond to encode/decode' unless codec?(codec)
+
+          codec
+        end
+      end
     end
 
     # Add inbound (server) middleware.
@@ -145,6 +187,10 @@ module Restate
       else
         klass.new(*args, **kwargs)
       end
+    end
+
+    def codec?(obj)
+      obj.respond_to?(:encode) && obj.respond_to?(:decode)
     end
   end
 end

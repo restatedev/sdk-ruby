@@ -58,8 +58,8 @@ module Restate
 
   # Wraps the native Restate::Internal::VM, mapping native types to Ruby types.
   class VMWrapper
-    def initialize(headers)
-      @vm = Internal::VM.new(headers)
+    def initialize(headers, disable_payload_checks: false)
+      @vm = Internal::VM.new(headers, disable_payload_checks)
     end
 
     def get_response_head

@@ -8,7 +8,7 @@ module Restate
     CANCEL_NOTIFICATION_HANDLE = T.let(0, Integer)
 
     class VM
-      def initialize(headers:, input:); end
+      def initialize(headers, disable_payload_checks); end
       def notify_input(bytes); end
       def notify_input_closed; end
       def is_ready_to_execute?; end

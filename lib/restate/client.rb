@@ -32,41 +32,49 @@ module Restate
   #   client.create_deployment("http://localhost:9080")
   class Client
     def initialize(ingress_url: 'http://localhost:8080', admin_url: 'http://localhost:9070',
-                   ingress_headers: {}, admin_headers: {})
+                   ingress_headers: {}, admin_headers: {}, journal_value_codec: nil)
       @ingress_url = ingress_url.chomp('/')
       @admin_url = admin_url.chomp('/')
       @ingress_headers = ingress_headers
       @admin_headers = admin_headers
+      @journal_value_codec = journal_value_codec
     end
 
     # ── Service invocation proxies ──
 
     # Returns a proxy for calling a stateless service.
     def service(service)
-      ClientServiceProxy.new(@ingress_url, resolve_name(service), nil, @ingress_headers)
+      ClientServiceProxy.new(@ingress_url, resolve_name(service), nil, @ingress_headers,
+                             journal_value_codec: @journal_value_codec)
     end
 
     # Returns a proxy for calling a keyed virtual object.
     def object(service, key)
-      ClientServiceProxy.new(@ingress_url, resolve_name(service), key, @ingress_headers)
+      ClientServiceProxy.new(@ingress_url, resolve_name(service), key, @ingress_headers,
+                             journal_value_codec: @journal_value_codec)
     end
 
     # Returns a proxy for calling a workflow.
     def workflow(service, key)
-      ClientServiceProxy.new(@ingress_url, resolve_name(service), key, @ingress_headers)
+      ClientServiceProxy.new(@ingress_url, resolve_name(service), key, @ingress_headers,
+                             journal_value_codec: @journal_value_codec)
     end
 
     # ── Awakeable operations ──
 
     # Resolve an awakeable from outside the Restate runtime.
+    # The payload is encoded with the journal value codec, if one is set.
     def resolve_awakeable(awakeable_id, payload)
-      post_ingress("/restate/awakeables/#{awakeable_id}/resolve", payload)
+      body = JSON.generate(payload)
+      body = @journal_value_codec.encode(body) if @journal_value_codec
+      post_ingress("/restate/awakeables/#{awakeable_id}/resolve", body)
     end
 
     # Reject an awakeable from outside the Restate runtime.
+    # Failures are never encoded.
     def reject_awakeable(awakeable_id, message, code: 500)
       post_ingress("/restate/awakeables/#{awakeable_id}/reject",
-                   { 'message' => message, 'code' => code })
+                   JSON.generate({ 'message' => message, 'code' => code }))
     end
 
     # ── Invocation management ──
@@ -123,7 +131,7 @@ module Restate
       request = Net::HTTP::Post.new(uri)
       request['Content-Type'] = 'application/json'
       @ingress_headers.each { |k, v| request[k] = v }
-      request.body = JSON.generate(body) if body
+      request.body = body if body
       response = Net::HTTP.start(uri.hostname, uri.port, # steep:ignore ArgumentTypeMismatch
                                  use_ssl: uri.scheme == 'https',
                                  read_timeout: 30) { |http| http.request(request) }
@@ -155,25 +163,30 @@ module Restate
   #
   # @!visibility private
   class ClientServiceProxy
-    def initialize(base_url, service_name, key, headers)
+    def initialize(base_url, service_name, key, headers, journal_value_codec: nil)
       @base_url = base_url
       @service_name = service_name
       @key = key
       @headers = headers
+      @journal_value_codec = journal_value_codec
     end
 
-    def method_missing(handler_name, arg = nil) # rubocop:disable Metrics/AbcSize,Metrics/MethodLength
+    # The codec calls are inlined rather than extracted into helpers: every
+    # method defined here would shadow a handler of the same name.
+    def method_missing(handler_name, arg = nil) # rubocop:disable Metrics
       path = @key ? "/#{@service_name}/#{@key}/#{handler_name}" : "/#{@service_name}/#{handler_name}"
       uri = URI("#{@base_url}#{path}")
       request = Net::HTTP::Post.new(uri)
       request['Content-Type'] = 'application/json'
       @headers.each { |k, v| request[k] = v }
-      request.body = JSON.generate(arg)
+      payload = JSON.generate(arg)
+      request.body = @journal_value_codec ? @journal_value_codec.encode(payload) : payload
       response = Net::HTTP.start(uri.hostname, uri.port, # steep:ignore ArgumentTypeMismatch
                                  use_ssl: uri.scheme == 'https',
                                  read_timeout: 30) { |http| http.request(request) }
       Kernel.raise "Restate ingress error: #{response.code} #{response.body}" unless response.is_a?(Net::HTTPSuccess)
       body = response.body
+      body = @journal_value_codec.decode(body) if @journal_value_codec && body
       body && !body.empty? ? JSON.parse(body) : nil
     end
 

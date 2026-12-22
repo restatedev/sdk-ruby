@@ -36,11 +36,16 @@ module Restate
     # Accepts the same static Hash or callable forms as +ingress_headers+.
     attr_accessor :admin_headers
 
+    # Codec instance for +Restate.client+ (a provider is not accepted); must match the services'
+    # {Endpoint#journal_value_codec}.
+    attr_accessor :journal_value_codec
+
     def initialize
       @ingress_url = 'http://localhost:8080'
       @admin_url = 'http://localhost:9070'
       @ingress_headers = {}
       @admin_headers = {}
+      @journal_value_codec = nil
     end
   end
 end

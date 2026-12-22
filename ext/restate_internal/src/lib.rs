@@ -4,9 +4,9 @@ use magnus::{
 };
 use restate_sdk_shared_core::{
     AwaitResponse, CANCEL_NOTIFICATION_HANDLE, CallHandle, CoreVM, Error as CoreError, Header,
-    IdentityVerifier, Input, NonEmptyValue, NotificationHandle, OnMaxAttempts, ResponseHead,
-    RetryPolicy, RunExitResult, RunHandle, State, Target, TerminalFailure, UnresolvedFuture, VM,
-    VMOptions, Value as CoreValue,
+    IdentityVerifier, Input, NonDeterministicChecksOption, NonEmptyValue, NotificationHandle,
+    OnMaxAttempts, ResponseHead, RetryPolicy, RunExitResult, RunHandle, State, Target,
+    TerminalFailure, UnresolvedFuture, VM, VMOptions, Value as CoreValue,
 };
 use std::cell::RefCell;
 use std::fmt;
@@ -408,7 +408,7 @@ fn core_error_to_magnus(e: CoreError) -> Error {
 }
 
 impl RbVM {
-    fn new(ruby: &Ruby, headers: RArray) -> Result<Self, Error> {
+    fn new(ruby: &Ruby, headers: RArray, disable_payload_checks: bool) -> Result<Self, Error> {
         let mut hdr_vec: Vec<(String, String)> = Vec::new();
         for item in headers.into_iter() {
             let pair = RArray::try_convert(item)?;
@@ -422,7 +422,15 @@ impl RbVM {
             let v: String = pair.entry(1)?;
             hdr_vec.push((k, v));
         }
-        let vm = CoreVM::new(hdr_vec, VMOptions::default()).map_err(core_error_to_magnus)?;
+        let options = VMOptions {
+            non_determinism_checks: if disable_payload_checks {
+                NonDeterministicChecksOption::PayloadChecksDisabled
+            } else {
+                NonDeterministicChecksOption::Enabled
+            },
+            ..Default::default()
+        };
+        let vm = CoreVM::new(hdr_vec, options).map_err(core_error_to_magnus)?;
         Ok(Self {
             vm: RefCell::new(vm),
         })
@@ -1247,7 +1255,7 @@ fn init(ruby: &Ruby) -> Result<(), Error> {
 
     // VM - all methods use explicit arities
     let vm_class = internal.define_class("VM", ruby.class_object())?;
-    vm_class.define_singleton_method("new", function!(RbVM::new, 1))?;
+    vm_class.define_singleton_method("new", function!(RbVM::new, 2))?;
     vm_class.define_method("get_response_head", method!(RbVM::get_response_head, 0))?;
     vm_class.define_method("notify_input", method!(RbVM::notify_input, 1))?;
     vm_class.define_method("notify_input_closed", method!(RbVM::notify_input_closed, 0))?;

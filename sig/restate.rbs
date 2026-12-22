@@ -4,7 +4,7 @@
 module Restate
   # ── Endpoint ──
 
-  def self.endpoint: (*untyped services, ?protocol: String?, ?identity_keys: Array[String]?) -> Endpoint
+  def self.endpoint: (*untyped services, ?protocol: String?, ?identity_keys: Array[String]?, ?journal_value_codec: untyped) -> Endpoint
   def self.configure: () { (Config) -> void } -> void
   def self.config: () -> Config
   def self.client: () -> Client
@@ -98,7 +98,7 @@ module Restate
 
   class DurableFuture
     attr_reader handle: Integer
-    def initialize: (untyped ctx, Integer handle, ?serde: untyped) -> void
+    def initialize: (untyped ctx, Integer handle, ?serde: untyped, ?decode: bool) -> void
     def await: () -> untyped
     def completed?: () -> bool
     def or_timeout: (Numeric duration) -> untyped
@@ -145,13 +145,15 @@ module Restate
     attr_accessor admin_url: String
     attr_accessor ingress_headers: Hash[String, String]
     attr_accessor admin_headers: Hash[String, String]
+    attr_accessor journal_value_codec: _JournalValueCodec?
     def initialize: () -> void
   end
 
   # ── Client ──
 
   class Client
-    def initialize: (?ingress_url: String, ?admin_url: String, ?ingress_headers: Hash[String, String], ?admin_headers: Hash[String, String]) -> void
+    def initialize: (?ingress_url: String, ?admin_url: String, ?ingress_headers: Hash[String, String], ?admin_headers: Hash[String, String],
+                     ?journal_value_codec: _JournalValueCodec?) -> void
     def service: (untyped service) -> ClientServiceProxy
     def object: (untyped service, String key) -> ClientServiceProxy
     def workflow: (untyped service, String key) -> ClientServiceProxy
@@ -170,10 +172,16 @@ module Restate
   end
 
   class ClientServiceProxy
-    def initialize: (String base_url, String service_name, String? key, Hash[String, String] headers) -> void
+    def initialize: (String base_url, String service_name, String? key, Hash[String, String] headers,
+                     ?journal_value_codec: _JournalValueCodec?) -> void
   end
 
   # ── Endpoint ──
+
+  interface _JournalValueCodec
+    def encode: (String bytes) -> String
+    def decode: (String bytes) -> String
+  end
 
   class Endpoint
     attr_reader services: Hash[String, untyped]
@@ -181,6 +189,9 @@ module Restate
     attr_accessor protocol: String?
     attr_reader middleware: Array[untyped]
     attr_reader outbound_middleware: Array[untyped]
+    @journal_value_codec_source: untyped
+    @journal_value_codec: _JournalValueCodec?
+    @journal_value_codec_mutex: Thread::Mutex
     def initialize: () -> void
     def bind: (*untyped svcs) -> self
     def streaming_protocol: () -> self
@@ -188,10 +199,13 @@ module Restate
     def identity_key: (String key) -> self
     def use: (untyped klass, *untyped args, **untyped kwargs) -> self
     def use_outbound: (untyped klass, *untyped args, **untyped kwargs) -> self
+    def journal_value_codec: (untyped source) -> self
+    def resolve_journal_value_codec: () -> _JournalValueCodec?
     def app: () -> untyped
 
     private
 
+    def codec?: (untyped obj) -> bool
     def instantiate_middleware: (untyped klass, Array[untyped] args, Hash[Symbol, untyped] kwargs) -> untyped
   end
 
