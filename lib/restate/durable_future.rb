@@ -29,10 +29,11 @@ module Restate
 
     attr_reader :handle
 
-    def initialize(ctx, handle, serde: nil)
+    def initialize(ctx, handle, serde: nil, decode: false)
       @ctx = ctx
       @handle = handle
       @serde = serde
+      @decode = decode
       @resolved = false
       @value = nil
     end
@@ -75,6 +76,7 @@ module Restate
     def resolve!
       settle do
         raw = @ctx.resolve_handle(@handle)
+        raw = @ctx.decode_journal_value(raw) if @decode
         @serde ? @serde.deserialize(raw) : raw
       end
     end
@@ -105,7 +107,7 @@ module Restate
 
     def resolve_call!
       settle do
-        raw = @ctx.resolve_handle(@handle)
+        raw = @ctx.decode_journal_value(@ctx.resolve_handle(@handle))
         raw.nil? || @output_serde.nil? ? raw : @output_serde.deserialize(raw)
       end
     end

@@ -6,7 +6,7 @@ workflows:
     '.github/workflows/ci.yaml':
         - 'actions/checkout@v4.4.0'
         - 'dtolnay/rust-toolchain@stable'
-        - 'ruby/setup-ruby@v1.335.0'
+        - 'ruby/setup-ruby@v1.342.0'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/docker.yaml':
         - 'actions/checkout@v4.4.0'
@@ -28,14 +28,14 @@ workflows:
         - 'actions/checkout@v6.1.0'
         - 'dtolnay/rust-toolchain@stable'
         - 'pullfrog/pullfrog@v0.1.110'
-        - 'ruby/setup-ruby@v1.335.0'
+        - 'ruby/setup-ruby@v1.342.0'
         - 'swatinem/rust-cache@v2.9.3'
     '.github/workflows/release.yml':
         - 'actions/checkout@v4.4.0'
         - 'actions/download-artifact@v4.3.0'
         - 'actions/upload-artifact@v4.6.2'
         - 'oxidize-rb/actions@v1.5.0'
-        - 'ruby/setup-ruby@v1.335.0'
+        - 'ruby/setup-ruby@v1.342.0'
         - 'rubygems/configure-rubygems-credentials@v1.0.0'
     '.github/workflows/verify-lockfile.yml': []
 dependencies:
@@ -131,17 +131,17 @@ dependencies:
         repo_id: 288487894
     'dtolnay/rust-toolchain@master':
         ref: 'master'
-        commit: 'sha1-683b588c487a69d01f6c6ddf40f036ff682cc2c8'
+        commit: 'sha1-d915a31d3cb64096b97269d1c7dd6373c82e7d31'
         owner_id: 1940490
         repo_id: 260749683
     'dtolnay/rust-toolchain@stable':
         ref: 'stable'
-        commit: 'sha1-b725eda525362e7cf34af9a7243cac1e3f01a7ec'
+        commit: 'sha1-e3de266d830a87de7ef0d2a8fd0427848d6e58f1'
         owner_id: 1940490
         repo_id: 260749683
     'enricomi/publish-unit-test-result-action@v2':
         ref: 'v2'
-        commit: 'sha1-7622c5bf3d112a72ab4fa3951c2aa5723d8ab92d'
+        commit: 'sha1-da5b7be67623cd59bbbd1a0ce4f022050a55605f'
         owner_id: 44700269
         repo_id: 290227969
     'oxidize-rb/actions@v1':
@@ -167,7 +167,7 @@ dependencies:
         repo_id: 1032749534
     'restatedev/e2e@v2.3':
         ref: 'v2.3'
-        commit: 'sha1-167318ba8820f18ee74c9358d2d3f0640dbb5149'
+        commit: 'sha1-c1d2b7dd180373733f5673ebc6f27b984483672e'
         owner_id: 97341811
         repo_id: 489007488
         uses:
@@ -179,9 +179,9 @@ dependencies:
         commit: 'sha1-2233d39c1315c667a2970436418b520a6300124e'
         owner_id: 210414
         repo_id: 243428768
-    'ruby/setup-ruby@v1.335.0':
-        ref: 'v1.335.0'
-        commit: 'sha1-7f797815d8adceb1c412e7abefdd1ab4abc47a5f'
+    'ruby/setup-ruby@v1.342.0':
+        ref: 'v1.342.0'
+        commit: 'sha1-f9c4492e86def3e644ab32a0ef185eda5b0c20d0'
         owner_id: 210414
         repo_id: 231208785
     'rubygems/configure-rubygems-credentials@v1.0.0':

@@ -25,7 +25,7 @@ module Restate
       attr_reader :vm, :invocation
 
       def initialize(vm:, handler:, invocation:, send_output:, input_queue:, middleware: [],
-                     outbound_middleware: [])
+                     outbound_middleware: [], journal_value_codec: nil)
         @vm = vm
         @handler = handler
         @invocation = invocation
@@ -35,6 +35,26 @@ module Restate
         @attempt_finished_event = AttemptFinishedEvent.new
         @middleware = middleware
         @outbound_middleware = outbound_middleware
+        @journal_value_codec = journal_value_codec
+      end
+
+      # Encodes a serialized value before it is written to the journal.
+      # Pass-through when no codec is set.
+      # @!visibility private
+      def encode_journal_value(bytes)
+        return bytes unless @journal_value_codec
+
+        @journal_value_codec.encode(bytes)
+      end
+
+      # Decodes a value read from the journal, before deserialization.
+      # nil means "no value" (e.g. unset state) and is never decoded;
+      # empty bytes are a real value and are decoded.
+      # @!visibility private
+      def decode_journal_value(bytes)
+        return bytes if bytes.nil? || @journal_value_codec.nil?
+
+        @journal_value_codec.decode(bytes)
       end
 
       # ── Main entry point ──
@@ -44,10 +64,10 @@ module Restate
         Thread.current[:restate_context] = self
         Thread.current[:restate_service_kind] = @handler.service_tag.kind
         Thread.current[:restate_handler_kind] = @handler.kind
-        in_buffer = @invocation.input_buffer
+        in_buffer = decode_input(@invocation.input_buffer)
         out_buffer = Restate.invoke_handler(handler: @handler, ctx: self, in_buffer: in_buffer,
                                             middleware: @middleware)
-        @vm.sys_write_output_success(out_buffer)
+        @vm.sys_write_output_success(encode_journal_value(out_buffer))
         @vm.sys_end
       rescue TerminalError => e
         failure = Failure.new(code: e.status_code, message: e.message, metadata: e.metadata)
@@ -102,12 +122,12 @@ module Restate
       # Returns a DurableFuture for a state entry. Resolves to nil if unset.
       def get_async(name, serde: JsonSerde)
         handle = @vm.sys_get_state(name)
-        DurableFuture.new(self, handle, serde: serde)
+        DurableFuture.new(self, handle, serde: serde, decode: true)
       end
 
       # Durably sets a state entry. The value is serialized via +serde+.
       def set(name, value, serde: JsonSerde)
-        @vm.sys_set_state(name, serde.serialize(value))
+        @vm.sys_set_state(name, encode_journal_value(serde.serialize(value)))
       end
 
       # Durably removes a single state entry by name.
@@ -229,7 +249,7 @@ module Restate
             end
         end
 
-        DurableFuture.new(self, handle, serde: serde)
+        DurableFuture.new(self, handle, serde: serde, decode: true)
       end
 
       # Convenience shortcut for +run(...).await+ — executes the durable side effect
@@ -251,7 +271,7 @@ module Restate
         svc_name, handler_name, handler_meta = resolve_call_target(service, handler)
         in_serde = resolve_serde(input_serde, handler_meta, :input_serde)
         out_serde = resolve_serde(output_serde, handler_meta, :output_serde)
-        parameter = in_serde.serialize(arg)
+        parameter = encode_journal_value(in_serde.serialize(arg))
         with_outbound_middleware(svc_name, handler_name, headers, handler_meta: handler_meta) do |hdrs|
           call_handle = @vm.sys_call(
             service: svc_name, handler: handler_name, parameter: parameter,
@@ -270,7 +290,7 @@ module Restate
                        input_serde: NOT_SET, scope: nil, limit_key: nil)
         svc_name, handler_name, handler_meta = resolve_call_target(service, handler)
         in_serde = resolve_serde(input_serde, handler_meta, :input_serde)
-        parameter = in_serde.serialize(arg)
+        parameter = encode_journal_value(in_serde.serialize(arg))
         delay_ms = delay ? (delay * 1000).to_i : nil
         with_outbound_middleware(svc_name, handler_name, headers, handler_meta: handler_meta) do |hdrs|
           invocation_id_handle = @vm.sys_send(
@@ -291,7 +311,7 @@ module Restate
         svc_name, handler_name, handler_meta = resolve_call_target(service, handler)
         in_serde = resolve_serde(input_serde, handler_meta, :input_serde)
         out_serde = resolve_serde(output_serde, handler_meta, :output_serde)
-        parameter = in_serde.serialize(arg)
+        parameter = encode_journal_value(in_serde.serialize(arg))
         with_outbound_middleware(svc_name, handler_name, headers, handler_meta: handler_meta) do |hdrs|
           call_handle = @vm.sys_call(
             service: svc_name, handler: handler_name, parameter: parameter,
@@ -310,7 +330,7 @@ module Restate
                       input_serde: NOT_SET, scope: nil, limit_key: nil)
         svc_name, handler_name, handler_meta = resolve_call_target(service, handler)
         in_serde = resolve_serde(input_serde, handler_meta, :input_serde)
-        parameter = in_serde.serialize(arg)
+        parameter = encode_journal_value(in_serde.serialize(arg))
         delay_ms = delay ? (delay * 1000).to_i : nil
         with_outbound_middleware(svc_name, handler_name, headers, handler_meta: handler_meta) do |hdrs|
           invocation_id_handle = @vm.sys_send(
@@ -354,12 +374,12 @@ module Restate
       # Creates an awakeable and returns [awakeable_id, DurableFuture].
       def awakeable(serde: JsonSerde)
         id, handle = @vm.sys_awakeable
-        [id, DurableFuture.new(self, handle, serde: serde)]
+        [id, DurableFuture.new(self, handle, serde: serde, decode: true)]
       end
 
       # Resolves an awakeable with a success value.
       def resolve_awakeable(awakeable_id, payload, serde: JsonSerde)
-        @vm.sys_complete_awakeable_success(awakeable_id, serde.serialize(payload))
+        @vm.sys_complete_awakeable_success(awakeable_id, encode_journal_value(serde.serialize(payload)))
       end
 
       # Rejects an awakeable with a terminal failure.
@@ -373,12 +393,12 @@ module Restate
       # Wait for a named signal addressed to this invocation. Returns a DurableFuture.
       def signal(name, serde: JsonSerde)
         handle = @vm.sys_signal(name)
-        DurableFuture.new(self, handle, serde: serde)
+        DurableFuture.new(self, handle, serde: serde, decode: true)
       end
 
       # Send a success value to a named signal on another invocation.
       def resolve_signal(invocation_id, name, payload, serde: JsonSerde)
-        @vm.sys_complete_signal_success(invocation_id, name, serde.serialize(payload))
+        @vm.sys_complete_signal_success(invocation_id, name, encode_journal_value(serde.serialize(payload)))
       end
 
       # Send a terminal failure to a named signal on another invocation.
@@ -393,7 +413,7 @@ module Restate
       def promise(name, serde: JsonSerde)
         handle = @vm.sys_get_promise(name)
         poll_and_take(handle) do |raw|
-          raw.nil? ? nil : serde.deserialize(raw)
+          raw.nil? ? nil : serde.deserialize(decode_journal_value(raw))
         end
       end
 
@@ -401,13 +421,13 @@ module Restate
       def peek_promise(name, serde: JsonSerde)
         handle = @vm.sys_peek_promise(name)
         poll_and_take(handle) do |raw|
-          raw.nil? ? nil : serde.deserialize(raw)
+          raw.nil? ? nil : serde.deserialize(decode_journal_value(raw))
         end
       end
 
       # Resolves a durable promise with a success value.
       def resolve_promise(name, payload, serde: JsonSerde)
-        handle = @vm.sys_complete_promise_success(name, serde.serialize(payload))
+        handle = @vm.sys_complete_promise_success(name, encode_journal_value(serde.serialize(payload)))
         poll_and_take(handle)
         nil
       end
@@ -437,7 +457,7 @@ module Restate
                        scope: nil, limit_key: nil)
         with_outbound_middleware(service, handler, headers) do |hdrs|
           call_handle = @vm.sys_call(
-            service: service, handler: handler, parameter: arg,
+            service: service, handler: handler, parameter: encode_journal_value(arg),
             key: key, idempotency_key: idempotency_key, headers: hdrs, scope: scope, limit_key: limit_key
           )
           DurableCallFuture.new(self, call_handle.result_handle, call_handle.invocation_id_handle,
@@ -454,7 +474,7 @@ module Restate
         delay_ms = delay ? (delay * 1000).to_i : nil
         with_outbound_middleware(service, handler, headers) do |hdrs|
           invocation_id_handle = @vm.sys_send(
-            service: service, handler: handler, parameter: arg,
+            service: service, handler: handler, parameter: encode_journal_value(arg),
             key: key, delay: delay_ms, idempotency_key: idempotency_key, headers: hdrs,
             scope: scope, limit_key: limit_key
           )
@@ -499,6 +519,15 @@ module Restate
       end
 
       private
+
+      # ── Journal value codec ──
+
+      # Decodes the input buffer, raising a TerminalError if decoding fails.
+      def decode_input(bytes)
+        decode_journal_value(bytes)
+      rescue StandardError => e
+        raise TerminalError.new("Failed to decode input using journal value codec: #{e.message}", status_code: 400)
+      end
 
       # ── Progress loop ──
 
@@ -666,7 +695,7 @@ module Restate
         start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
         begin
           result = action.call
-          buffer = serde.serialize(result)
+          buffer = encode_journal_value(serde.serialize(result))
           @vm.propose_run_completion_success(handle, buffer)
         rescue TerminalError => e
           failure = Failure.new(code: e.status_code, message: e.message, metadata: e.metadata)

@@ -30,7 +30,7 @@ end
 
 RSpec.describe Restate::DurableCallFuture do
   it 'keeps raising when output deserialization fails on every await' do
-    ctx = double('ctx', resolve_handle: 'raw')
+    ctx = double('ctx', resolve_handle: 'raw', decode_journal_value: 'raw')
     serde = double('serde')
     allow(serde).to receive(:deserialize).and_raise(ArgumentError, 'bad payload')
     future = described_class.new(ctx, :result, :inv, output_serde: serde)
